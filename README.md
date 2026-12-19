@@ -1,271 +1,222 @@
-# Hybrid SARIMAX-ANN: Domestic Passenger Forecasting at Juanda International Airport
+# Hybrid SARIMAX-ANN — Peramalan Penumpang Domestik Bandara Juanda
 
-## 1. Project Overview
+> Dokumentasi proyek Tugas Besar Analisis Deret Waktu. README ini menjelaskan dataset, tahapan pemodelan, potongan kode utama, hasil evaluasi, diagnostik residual, dan proyeksi 36 bulan.
 
-This project is part of the Final Project for Time Series Analysis (Analisis Deret Waktu). It implements and evaluates a Hybrid SARIMAX-ANN model to forecast monthly domestic passenger traffic at Juanda International Airport, Surabaya.
+## Deskripsi Proyek
 
-The dataset covers monthly observations from January 2017 to October 2026.
+Proyek ini mengembangkan model **Hybrid SARIMAX-ANN** untuk meramalkan jumlah penumpang pesawat domestik di Bandara Internasional Juanda Surabaya. SARIMAX digunakan untuk menangkap pola linear, tren, musiman, dan pengaruh variabel eksogen. Artificial Neural Network (ANN) digunakan untuk mempelajari pola residual SARIMAX yang belum tertangkap oleh model dasar.
 
-## 2. Project Objectives
+Model hybrid dibentuk dengan menjumlahkan prediksi SARIMAX dan prediksi residual ANN pada skala logaritmik, kemudian hasilnya dikembalikan ke skala jumlah penumpang menggunakan fungsi eksponensial.
 
-- Analyze the characteristics and patterns of domestic passenger traffic.
-- Develop a SARIMAX model for time series forecasting.
-- Apply Artificial Neural Network (ANN) to model SARIMAX residuals.
-- Construct a Hybrid SARIMAX-ANN forecasting model.
-- Compare forecasting performance between SARIMAX and Hybrid SARIMAX-ANN.
+## 1. Dataset dan Variabel
 
-## 3. Dataset Description
+Dataset berisi jumlah penumpang domestik Bandara Juanda dengan frekuensi bulanan, periode **Januari 2017–Oktober 2026**, sebanyak **118 observasi**.
 
-| Attribute | Description |
+| Komponen | Keterangan |
 |---|---|
-| Object | Domestic airline passengers |
-| Location | Juanda International Airport, Surabaya |
-| Period | January 2017 – October 2026 |
-| Frequency | Monthly |
-| Target variable | Total passengers |
-| Exogenous variables | Lebaran, Before Lebaran, COVID-19 |
-| Data source | Statistics Indonesia (BPS) |
+| Variabel target (Y) | `total` — jumlah penumpang domestik |
+| `lebaran` | Indikator bulan Lebaran |
+| `sebelum_lebaran` | Indikator satu bulan sebelum Lebaran |
+| `covid` | Indikator periode COVID-19, April 2020–Desember 2021 |
+| `covid_berat` | Indikator bulan COVID berat: April–Juni 2020 serta Juli–Agustus 2021 |
+| Transformasi target | Logaritma natural, `np.log(total)` |
+| Frekuensi | Bulanan (`MS`) |
 
-The target variable is transformed using the natural logarithm, while the exogenous variables are used as additional predictors in the SARIMAX model.
+Pemeriksaan awal pada notebook menunjukkan 118 observasi, tidak terdapat missing value pada target maupun variabel eksogen.
 
-## 4. Methodology
-
-The project consists of the following stages:
-
-1. Data preparation and transformation.
-2. SARIMAX modeling.
-3. Residual extraction and preparation.
-4. ANN training using SARIMAX residuals.
-5. Residual forecasting using ANN.
-6. Hybrid SARIMAX-ANN construction.
-7. Model evaluation and comparison.
-
-## 5. Python Implementation
-
-### 5.1. Import Libraries
-
-The following libraries are used for data processing, visualization, statistical modeling, and machine learning.
+### Potongan kode pembacaan data
 
 ```python
-import warnings
-warnings.filterwarnings("ignore")
-
-import numpy as np
-import pandas as pd
-import matplotlib.pyplot as plt
-
-from statsmodels.tsa.statespace.sarimax import SARIMAX
-from sklearn.neural_network import MLPRegressor
-from sklearn.preprocessing import StandardScaler
-from sklearn.metrics import mean_absolute_error, mean_squared_error
-```
-
-### 5.2. Data Preparation
-
-The dataset is loaded, the monthly date column is converted into a datetime index, and the target variable is transformed using the natural logarithm.
-
-```python
-df = pd.read_csv(
-    "/content/penumpang_domestik_juanda_2017_2026.csv"
-)
-
+df = pd.read_csv("/content/penumpang_domestik_juanda_2017_2026.csv")
 df["bulan"] = pd.to_datetime(df["bulan"])
 df = df.set_index("bulan").asfreq("MS")
 
-# Dependent variable
 y = np.log(df["total"].astype(float))
-
-# Exogenous variables
-X = df[
-    ["lebaran", "sebelum_lebaran", "covid"]
-].astype(float)
+X = buat_eksogen(df.index)
 ```
 
-### 5.3. SARIMAX Model Configuration
+**Catatan variabel eksogen:** notebook menggunakan empat kolom eksogen, termasuk `covid_berat`. Indikator Lebaran dan sebelum Lebaran dinolkan selama periode COVID sesuai implementasi kode. Tanggal Lebaran 2027–2029 yang digunakan untuk proyeksi merupakan asumsi kalender pada notebook dan perlu diperbarui apabila tanggal resmi berbeda.
 
-The SARIMAX model uses the following parameters:
+## 2. Konfigurasi Model dan Pembagian Data
+
+| Parameter | Nilai | Keterangan |
+|---|---:|---|
+| `ORDER` | `(1, 1, 1)` | Komponen nonmusiman ARIMA |
+| `SEASONAL_ORDER` | `(0, 1, 1, 12)` | Komponen musiman dengan periode 12 bulan |
+| `WINDOW` | `6` | Enam residual sebelumnya sebagai input ANN |
+| `BURN` | `13` | Penghilangan residual awal akibat differencing |
+| Horizon pendek | 12 bulan | 12 observasi terakhir sebagai testing |
+| Horizon panjang | 36 bulan | 36 observasi terakhir sebagai testing |
+
+Pembagian data dilakukan secara kronologis. Data sebelum periode testing digunakan untuk pelatihan, sedangkan periode terakhir digunakan untuk evaluasi out-of-sample.
 
 ```python
 ORDER = (1, 1, 1)
 SEASONAL_ORDER = (0, 1, 1, 12)
-
 WINDOW = 6
+BURN = ORDER[1] + SEASONAL_ORDER[1] * SEASONAL_ORDER[3]
 ```
 
-The model is fitted using the training data and exogenous variables.
+## 3. Pemodelan SARIMAX
+
+SARIMAX dilatih menggunakan target yang telah ditransformasi log dan empat variabel eksogen. Estimasi dilakukan dengan maksimum 500 iterasi.
 
 ```python
 def fit_sarimax(y_train, X_train):
-
     model = SARIMAX(
         y_train,
         exog=X_train,
         order=ORDER,
-        seasonal_order=SEASONAL_ORDER,
-        enforce_stationarity=False,
-        enforce_invertibility=False
+        seasonal_order=SEASONAL_ORDER
     )
-
-    result = model.fit(
-        disp=False,
-        maxiter=500
-    )
-
+    result = model.fit(disp=False, maxiter=500)
     return result
 ```
 
-### 5.4. Residual Preparation
+## 4. Ekstraksi dan Persiapan Residual
 
-Residuals obtained from the SARIMAX model are prepared as supervised learning data using a sliding window of six previous residual values.
+Residual SARIMAX digunakan sebagai target pembelajaran ANN. Residual awal sebanyak `BURN` observasi dihilangkan. Selanjutnya, data disusun menggunakan sliding window enam residual sebelumnya untuk memprediksi residual berikutnya.
 
-```python
-def prepare_residual_data(model):
-
-    burn = ORDER[1] + SEASONAL_ORDER[1] * SEASONAL_ORDER[3]
-
-    residual = pd.Series(model.resid).iloc[burn:].dropna()
-    values = residual.values
-
-    X_res = []
-    y_res = []
-
-    for i in range(WINDOW, len(values)):
-        X_res.append(values[i-WINDOW:i])
-        y_res.append(values[i])
-
-    return np.array(X_res), np.array(y_res), values
-```
-
-### 5.5. ANN Model Development
-
-An Artificial Neural Network is developed using `MLPRegressor`. The residual input and output are standardized before model training.
+Window yang mengandung periode COVID dikecualikan dari sampel pelatihan ANN. Dengan demikian, model ANN dilatih menggunakan sampel residual non-COVID sesuai aturan pada notebook.
 
 ```python
-def train_ann(X_res, y_res):
-
-    scaler_X = StandardScaler()
-    scaler_y = StandardScaler()
-
-    X_scaled = scaler_X.fit_transform(X_res)
-    y_scaled = scaler_y.fit_transform(
-        y_res.reshape(-1, 1)
-    ).ravel()
-
-    ann = MLPRegressor(
-        hidden_layer_sizes=(4,),
-        activation="tanh",
-        solver="lbfgs",
-        alpha=1.0,
-        max_iter=2000,
-        random_state=42
-    )
-
-    ann.fit(X_scaled, y_scaled)
-
-    return ann, scaler_X, scaler_y
+for i in range(WINDOW, len(residual)):
+    tanggal_window = residual.index[i-WINDOW:i+1]
+    if covid_mask.loc[tanggal_window].any():
+        continue
+    X_res.append(residual.iloc[i-WINDOW:i].values)
+    y_res.append(residual.iloc[i])
 ```
 
-### 5.6. Hybrid SARIMAX-ANN Construction
+Jumlah sampel yang tercatat pada eksekusi evaluasi:
 
-The Hybrid model combines SARIMAX forecasts with ANN residual forecasts. The combination is performed on the logarithmic scale, followed by an inverse transformation to obtain predictions on the original passenger scale.
+| Skenario | Residual setelah burn-in | Sampel ANN non-COVID | ANN dilatih |
+|---|---:|---:|---:|
+| Testing 12 bulan | 93 | 60 | 20 |
+| Testing 36 bulan | 69 | 36 | 20 |
+| Pelatihan ulang seluruh data untuk forecast | 105 | 72 | 20 |
 
-The mathematical formulation is:
+## 5. Pemodelan Artificial Neural Network (ANN)
 
-**Hybrid prediction (log scale):**
+ANN menggunakan `MLPRegressor` dengan satu hidden layer berisi empat neuron. Input dan target residual distandardisasi menggunakan `StandardScaler`. Ensemble dibentuk dengan melatih 20 ANN menggunakan random state 0–19, kemudian hasil prediksi residual dirata-ratakan.
 
-`log(Y)_Hybrid = log(Y)_SARIMAX + Residual_ANN`
-
-**Hybrid prediction (original scale):**
-
-`Y_Hybrid = exp(log(Y)_Hybrid)`
-
-The implementation is:
+| Konfigurasi ANN | Nilai |
+|---|---|
+| Algoritma | Multilayer Perceptron Regressor (`MLPRegressor`) |
+| Hidden layer | `(4,)` |
+| Activation | `tanh` |
+| Solver | `lbfgs` |
+| Regularisasi (`alpha`) | `1.0` |
+| Maksimum iterasi | `2000` |
+| Jumlah model ensemble | `20` |
+| Random state | `0` sampai `19` |
 
 ```python
-pred_hybrid_log = pred_sarimax_log + pred_residual
-
-pred_hybrid = np.exp(pred_hybrid_log)
-pred_sarimax_original = np.exp(pred_sarimax_log)
+ann = MLPRegressor(
+    hidden_layer_sizes=(4,),
+    activation="tanh",
+    solver="lbfgs",
+    alpha=1.0,
+    max_iter=2000,
+    random_state=seed
+)
+ann.fit(X_scaled, y_scaled)
 ```
 
-The ANN residual forecasts are generated recursively using the previous six residual values.
+## 6. Pembentukan Hybrid SARIMAX-ANN
 
-### 5.7. Model Evaluation
+Prediksi residual ANN ditambahkan ke prediksi SARIMAX pada skala logaritmik. Persamaan yang digunakan:
 
-Forecasting performance is evaluated using Mean Absolute Percentage Error (MAPE), Root Mean Squared Error (RMSE), and Mean Absolute Error (MAE).
+\[
+\widehat{\log(Y_t)}_{Hybrid}
+= \widehat{\log(Y_t)}_{SARIMAX} + \widehat{e_t}_{ANN}
+\]
 
-```python
-def calculate_metrics(actual, predicted):
+Kemudian dikembalikan ke skala asli:
 
-    mape = np.mean(
-        np.abs((actual - predicted) / actual)
-    ) * 100
+\[
+\widehat{Y_t}_{Hybrid}
+= \exp\left(\widehat{\log(Y_t)}_{Hybrid}\right)
+\]
 
-    rmse = np.sqrt(
-        mean_squared_error(actual, predicted)
-    )
+Prediksi residual dibuat secara rekursif. Hasil prediksi residual sebelumnya dimasukkan kembali ke window untuk menghasilkan prediksi periode berikutnya. Pada implementasi notebook, prediksi residual dibatasi menggunakan kuantil 1% dan 99% dari deret residual yang diberikan ke fungsi forecast.
 
-    mae = mean_absolute_error(actual, predicted)
+## 7. Evaluasi Model
 
-    return {
-        "MAPE (%)": mape,
-        "RMSE": rmse,
-        "MAE": mae
-    }
-```
+Evaluasi dilakukan dengan tiga metrik:
 
-Two forecasting horizons are evaluated:
+- **MAPE (Mean Absolute Percentage Error):** rata-rata persentase kesalahan prediksi.
+- **RMSE (Root Mean Squared Error):** akar rata-rata kuadrat kesalahan, lebih sensitif terhadap kesalahan besar.
+- **MAE (Mean Absolute Error):** rata-rata nilai absolut kesalahan prediksi.
 
-- Short-term forecasting: 12 months.
-- Long-term forecasting: 36 months.
+Semakin kecil nilai metrik, semakin kecil kesalahan peramalan pada periode pengujian.
 
-## 6. Model Evaluation Results
-
-The evaluation results show that SARIMAX achieves lower forecasting errors than the Hybrid SARIMAX-ANN model in both testing horizons.
+### Hasil evaluasi terbaru dari notebook
 
 | Horizon | Model | MAPE (%) | RMSE | MAE |
 |---|---|---:|---:|---:|
-| 12 Months | SARIMAX | 10.58 | 146,849.77 | 94,084.18 |
-| 12 Months | Hybrid SARIMAX-ANN | 15.10 | 198,676.94 | 131,942.61 |
-| 36 Months | SARIMAX | 20.63 | 224,460.71 | 185,728.85 |
-| 36 Months | Hybrid SARIMAX-ANN | 33.26 | 345,282.60 | 297,562.66 |
+| 12 bulan | SARIMAX | **7.00** | **78,850.08** | **61,405.02** |
+| 12 bulan | Hybrid SARIMAX-ANN | 8.11 | 95,188.59 | 72,160.67 |
+| 36 bulan | SARIMAX | **8.97** | 103,210.92 | **78,979.08** |
+| 36 bulan | Hybrid SARIMAX-ANN | 9.09 | **102,672.80** | 80,493.61 |
 
-## 7. Conclusion
 
-Based on the evaluation results, the SARIMAX model provides better forecasting accuracy than the Hybrid SARIMAX-ANN model for both short-term and long-term forecasting.
+### Analisis hasil evaluasi
 
-The ANN residual correction did not improve forecasting performance in the tested configuration. This indicates that the residual patterns were not captured effectively enough by the ANN model to reduce the overall forecasting errors.
+**Pengujian 12 bulan.** SARIMAX menghasilkan nilai kesalahan lebih rendah pada ketiga metrik. MAPE SARIMAX sebesar 7.00%, lebih rendah daripada Hybrid sebesar 8.11%. RMSE dan MAE SARIMAX juga lebih rendah. Pada horizon ini, penambahan ANN belum meningkatkan akurasi peramalan.
 
-## 8. Repository Structure
+**Pengujian 36 bulan.** Hasil kedua model relatif berimbang. SARIMAX memiliki MAPE dan MAE yang lebih rendah, sedangkan Hybrid memiliki RMSE sedikit lebih rendah (102,672.80 dibandingkan 103,210.92). Keunggulan Hybrid pada RMSE relatif kecil dan tidak diikuti oleh perbaikan pada dua metrik lainnya.
 
-```text
-Analisis-Deret-Waktu/
-│
-├── TUBES_ADW_Hybrid_SARIMAX_ANN.ipynb
-├── README.md
-└── data/
-    └── penumpang_domestik_juanda_2017_2026.csv
-```
+**Kesimpulan evaluasi.** Berdasarkan hasil pengujian yang tersedia, SARIMAX menunjukkan performa yang lebih baik secara umum dan lebih konsisten. Hybrid SARIMAX-ANN belum memberikan peningkatan akurasi secara konsisten pada kedua horizon pengujian.
 
-## 9. Tools and Libraries
+## 8. Diagnostik Residual: ACF, PACF, dan Ljung-Box
 
-- Python
-- Google Colab
-- Pandas
-- NumPy
-- Matplotlib
-- Statsmodels
-- Scikit-learn
+ACF dan PACF digunakan untuk melihat pola autokorelasi residual SARIMAX pada skenario pengujian 12 bulan. Uji Ljung-Box dilakukan pada lag 6, 12, dan 24 dengan hipotesis nol bahwa tidak terdapat autokorelasi hingga lag yang diuji.
 
-## 10. How to Run
+<img width="1189" height="690" alt="image" src="https://github.com/user-attachments/assets/fbaad945-75ca-4674-bf94-5a148864bb96" />
 
-1. Clone or download this repository.
-2. Open the notebook using Google Colab or Jupyter Notebook.
-3. Upload the required dataset.
-4. Adjust the dataset file path if necessary.
-5. Run all notebook cells sequentially.
 
-## Author
+| Lag | Ljung-Box statistic | p-value |
+|---:|---:|---:|
+| 6 | 2.344751 | 0.885422 |
+| 12 | 5.621470 | 0.933949 |
+| 24 | 19.786957 | 0.708825 |
 
-Time Series Analysis Final Project  
-Academic Year 2026/2027
+Seluruh p-value lebih besar dari 0.05. Dengan demikian, pada taraf signifikansi 5%, tidak terdapat bukti yang cukup untuk menolak hipotesis nol tidak adanya autokorelasi residual pada lag-lag yang diuji. Hasil ini menunjukkan bahwa pola autokorelasi residual yang tersisa tidak signifikan menurut uji Ljung-Box tersebut. Hasil ini tidak dengan sendirinya membuktikan bahwa residual sepenuhnya acak atau berdistribusi normal.
+
+## 9. Peramalan Masa Depan
+
+Setelah evaluasi historis, model dilatih kembali menggunakan seluruh 118 observasi. Notebook menghasilkan proyeksi **36 bulan**, dari **November 2026 sampai Oktober 2029**. Variabel eksogen masa depan dibentuk menggunakan kalender Lebaran yang didefinisikan pada notebook; indikator COVID dan COVID berat bernilai nol pada periode proyeksi.
+
+<img width="1389" height="590" alt="image" src="https://github.com/user-attachments/assets/200d9282-13d4-405f-ad29-d6431d5f5e0a" />
+
+Grafik menampilkan data aktual hingga Oktober 2026 serta proyeksi SARIMAX dan Hybrid SARIMAX-ANN untuk 36 bulan berikutnya. Proyeksi merupakan hasil model berdasarkan asumsi variabel eksogen yang digunakan, bukan kepastian jumlah penumpang di masa depan.
+
+## 10. Kesimpulan
+
+1. SARIMAX digunakan untuk memodelkan pola tren, musiman, dan pengaruh variabel eksogen pada jumlah penumpang domestik Bandara Juanda.
+2. ANN digunakan untuk mempelajari residual SARIMAX dengan enam lag residual sebagai input dan ensemble 20 model.
+3. Pada pengujian 12 bulan, SARIMAX unggul pada MAPE, RMSE, dan MAE.
+4. Pada pengujian 36 bulan, hasil kedua model berimbang: SARIMAX unggul pada MAPE dan MAE, sedangkan Hybrid unggul tipis pada RMSE.
+5. Berdasarkan keseluruhan metrik, SARIMAX menunjukkan performa yang lebih konsisten. Penambahan ANN belum menghasilkan peningkatan akurasi yang konsisten pada pengujian ini.
+6. Forecast masa depan disusun untuk November 2026–Oktober 2029 dan bergantung pada asumsi variabel eksogen masa depan.
+
+## 11. File Output
+
+Notebook menyimpan hasil berikut dalam format CSV:
+
+| File | Isi |
+|---|---|
+| `hasil_hybrid_pendek.csv` | Aktual, prediksi SARIMAX, prediksi residual ANN, dan prediksi Hybrid untuk testing 12 bulan |
+| `hasil_hybrid_panjang.csv` | Aktual, prediksi SARIMAX, prediksi residual ANN, dan prediksi Hybrid untuk testing 36 bulan |
+| `evaluasi_hybrid_sarimax_ann.csv` | Tabel perbandingan metrik evaluasi |
+| `forecast_hybrid_sarimax_ann_36bulan.csv` | Hasil forecast masa depan 36 bulan |
+
+## 12. Catatan Reproduksibilitas dan Batasan
+
+- Jalankan seluruh cell notebook secara berurutan agar semua fungsi dan variabel tersedia di runtime.
+- Pastikan file CSV dataset berada pada lokasi yang sesuai dengan path pembacaan di notebook.
+- Evaluasi testing menggunakan variabel eksogen historis pada periode testing. Oleh karena itu, hasil evaluasi merupakan evaluasi bersyarat pada ketersediaan nilai variabel eksogen tersebut.
+- Tanggal Lebaran untuk tahun proyeksi merupakan asumsi kalender yang digunakan dalam notebook dan perlu diverifikasi atau diperbarui ketika informasi resmi tersedia.
+- Hasil evaluasi dan proyeksi dapat berubah jika data, parameter, pembagian testing, atau konfigurasi model diperbarui.
+- Angka pada README ini merujuk pada output notebook yang diunggah pada 19 Desember 2026. Jika notebook dijalankan ulang dan menghasilkan angka berbeda, tabel, analisis, dan grafik README perlu diperbarui kembali.
