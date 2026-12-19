@@ -169,6 +169,9 @@ Semakin kecil nilai metrik, semakin kecil kesalahan peramalan pada periode pengu
 
 **Kesimpulan evaluasi.** Berdasarkan hasil pengujian yang tersedia, SARIMAX menunjukkan performa yang lebih baik secara umum dan lebih konsisten. Hybrid SARIMAX-ANN belum memberikan peningkatan akurasi secara konsisten pada kedua horizon pengujian.
 
+<img width="1389" height="990" alt="image" src="https://github.com/user-attachments/assets/14c392af-bb8b-410c-90f9-7a219d9e4610" />
+
+
 ## 8. Diagnostik Residual: ACF, PACF, dan Ljung-Box
 
 ACF dan PACF digunakan untuk melihat pola autokorelasi residual SARIMAX pada skenario pengujian 12 bulan. Uji Ljung-Box dilakukan pada lag 6, 12, dan 24 dengan hipotesis nol bahwa tidak terdapat autokorelasi hingga lag yang diuji.
