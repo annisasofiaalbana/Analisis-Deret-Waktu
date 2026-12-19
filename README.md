@@ -59,7 +59,7 @@ BURN = ORDER[1] + SEASONAL_ORDER[1] * SEASONAL_ORDER[3]
 
 ## 3. Pemodelan SARIMAX
 
-SARIMAX dilatih menggunakan target yang telah ditransformasi log dan empat variabel eksogen. Estimasi dilakukan dengan maksimum 500 iterasi.
+SARIMAX dilatih menggunakan target yang telah ditransformasi log dan empat variabel eksogen. Estimasi dilakukan dengan maksimum 500 iterasi. Kode tidak menetapkan `enforce_stationarity` maupun `enforce_invertibility`, sehingga keduanya mengikuti nilai default library.
 
 ```python
 def fit_sarimax(y_train, X_train):
@@ -77,7 +77,7 @@ def fit_sarimax(y_train, X_train):
 
 Residual SARIMAX digunakan sebagai target pembelajaran ANN. Residual awal sebanyak `BURN` observasi dihilangkan. Selanjutnya, data disusun menggunakan sliding window enam residual sebelumnya untuk memprediksi residual berikutnya.
 
-Window yang mengandung periode COVID dikecualikan dari sampel pelatihan ANN. Dengan demikian, model ANN dilatih menggunakan sampel residual non-COVID sesuai aturan pada notebook.
+Satu sampel terdiri atas enam residual input dan satu residual target. Sampel dikecualikan apabila salah satu dari tujuh observasi tersebut berada pada periode COVID. Dengan demikian, ANN dilatih menggunakan sampel residual non-COVID. Namun, deret residual pasca-burn-in yang digunakan pada tahap forecast tetap mencakup residual COVID.
 
 ```python
 for i in range(WINDOW, len(residual)):
@@ -139,7 +139,7 @@ Kemudian dikembalikan ke skala asli:
 = \exp\left(\widehat{\log(Y_t)}_{Hybrid}\right)
 \]
 
-Prediksi residual dibuat secara rekursif. Hasil prediksi residual sebelumnya dimasukkan kembali ke window untuk menghasilkan prediksi periode berikutnya. Pada implementasi notebook, prediksi residual dibatasi menggunakan kuantil 1% dan 99% dari deret residual yang diberikan ke fungsi forecast.
+Prediksi residual dibuat secara rekursif. Hasil prediksi residual sebelumnya dimasukkan kembali ke window untuk menghasilkan prediksi periode berikutnya. Pada implementasi notebook, prediksi residual dibatasi menggunakan kuantil 1% dan 99% dari `last_residual` yang diberikan ke fungsi forecast. Deret tersebut merupakan residual pasca-burn-in dan masih mencakup periode COVID, meskipun sampel pelatihan ANN telah mengecualikan window COVID.
 
 ## 7. Evaluasi Model
 
@@ -160,6 +160,8 @@ Semakin kecil nilai metrik, semakin kecil kesalahan peramalan pada periode pengu
 | 36 bulan | SARIMAX | **8.97** | 103,210.92 | **78,979.08** |
 | 36 bulan | Hybrid SARIMAX-ANN | 9.09 | **102,672.80** | 80,493.61 |
 
+<img width="1389" height="990" alt="image" src="https://github.com/user-attachments/assets/b389b7db-e016-4cbe-ab66-147ea0c35c08" />
+
 
 ### Analisis hasil evaluasi
 
@@ -169,14 +171,11 @@ Semakin kecil nilai metrik, semakin kecil kesalahan peramalan pada periode pengu
 
 **Kesimpulan evaluasi.** Berdasarkan hasil pengujian yang tersedia, SARIMAX menunjukkan performa yang lebih baik secara umum dan lebih konsisten. Hybrid SARIMAX-ANN belum memberikan peningkatan akurasi secara konsisten pada kedua horizon pengujian.
 
-<img width="1389" height="990" alt="image" src="https://github.com/user-attachments/assets/14c392af-bb8b-410c-90f9-7a219d9e4610" />
-
-
 ## 8. Diagnostik Residual: ACF, PACF, dan Ljung-Box
 
-ACF dan PACF digunakan untuk melihat pola autokorelasi residual SARIMAX pada skenario pengujian 12 bulan. Uji Ljung-Box dilakukan pada lag 6, 12, dan 24 dengan hipotesis nol bahwa tidak terdapat autokorelasi hingga lag yang diuji.
+ACF dan PACF digunakan untuk melihat pola autokorelasi residual dari model SARIMAX yang dilatih pada skenario pengujian 12 bulan. Artinya, diagnostik ini menggunakan residual data training sebelum 12 observasi terakhir, bukan residual data testing atau residual model Hybrid. Uji Ljung-Box dilakukan pada lag 6, 12, dan 24 dengan hipotesis nol bahwa tidak terdapat autokorelasi hingga lag yang diuji.
 
-<img width="1189" height="690" alt="image" src="https://github.com/user-attachments/assets/fbaad945-75ca-4674-bf94-5a148864bb96" />
+<img width="1189" height="690" alt="image" src="https://github.com/user-attachments/assets/7c96004b-25ac-4b94-bccc-b30e17842b43" />
 
 
 | Lag | Ljung-Box statistic | p-value |
@@ -189,9 +188,9 @@ Seluruh p-value lebih besar dari 0.05. Dengan demikian, pada taraf signifikansi 
 
 ## 9. Peramalan Masa Depan
 
-Setelah evaluasi historis, model dilatih kembali menggunakan seluruh 118 observasi. Notebook menghasilkan proyeksi **36 bulan**, dari **November 2026 sampai Oktober 2029**. Variabel eksogen masa depan dibentuk menggunakan kalender Lebaran yang didefinisikan pada notebook; indikator COVID dan COVID berat bernilai nol pada periode proyeksi.
+Setelah evaluasi historis, model dilatih kembali menggunakan seluruh 118 observasi. Notebook menghasilkan proyeksi **36 bulan**, dari **November 2026 sampai Oktober 2029**. Variabel eksogen masa depan dibentuk menggunakan kalender Lebaran yang didefinisikan pada notebook; indikator COVID dan COVID berat bernilai nol pada periode proyeksi. Tabel forecast juga menyimpan kedua indikator tersebut secara terpisah. Kolom `Residual_ANN` merupakan komponen koreksi pada skala logaritmik, bukan jumlah penumpang; hasil jumlah penumpang Hybrid terdapat pada kolom `Hybrid_SARIMAX_ANN`.
 
-<img width="1389" height="590" alt="image" src="https://github.com/user-attachments/assets/200d9282-13d4-405f-ad29-d6431d5f5e0a" />
+<img width="1389" height="590" alt="image" src="https://github.com/user-attachments/assets/7a69042c-258c-46cc-a588-f56b09ea6f37" />
 
 Grafik menampilkan data aktual hingga Oktober 2026 serta proyeksi SARIMAX dan Hybrid SARIMAX-ANN untuk 36 bulan berikutnya. Proyeksi merupakan hasil model berdasarkan asumsi variabel eksogen yang digunakan, bukan kepastian jumlah penumpang di masa depan.
 
@@ -213,7 +212,7 @@ Notebook menyimpan hasil berikut dalam format CSV:
 | `hasil_hybrid_pendek.csv` | Aktual, prediksi SARIMAX, prediksi residual ANN, dan prediksi Hybrid untuk testing 12 bulan |
 | `hasil_hybrid_panjang.csv` | Aktual, prediksi SARIMAX, prediksi residual ANN, dan prediksi Hybrid untuk testing 36 bulan |
 | `evaluasi_hybrid_sarimax_ann.csv` | Tabel perbandingan metrik evaluasi |
-| `forecast_hybrid_sarimax_ann_36bulan.csv` | Hasil forecast masa depan 36 bulan |
+| `forecast_hybrid_sarimax_ann_36bulan.csv` | Hasil forecast masa depan 36 bulan beserta indikator Lebaran, sebelum Lebaran, COVID, dan COVID berat |
 
 ## 12. Catatan Reproduksibilitas dan Batasan
 
@@ -222,4 +221,4 @@ Notebook menyimpan hasil berikut dalam format CSV:
 - Evaluasi testing menggunakan variabel eksogen historis pada periode testing. Oleh karena itu, hasil evaluasi merupakan evaluasi bersyarat pada ketersediaan nilai variabel eksogen tersebut.
 - Tanggal Lebaran untuk tahun proyeksi merupakan asumsi kalender yang digunakan dalam notebook dan perlu diverifikasi atau diperbarui ketika informasi resmi tersedia.
 - Hasil evaluasi dan proyeksi dapat berubah jika data, parameter, pembagian testing, atau konfigurasi model diperbarui.
-- Angka pada README ini merujuk pada output notebook yang diunggah pada 19 Desember 2026. Jika notebook dijalankan ulang dan menghasilkan angka berbeda, tabel, analisis, dan grafik README perlu diperbarui kembali.
+- Angka evaluasi dan diagnostik pada README ini merujuk pada output notebook yang diperiksa pada 19 Desember 2026. Perubahan dokumentasi dan penambahan kolom `COVID_Berat` pada tabel forecast tidak mengubah perhitungan model maupun metrik evaluasi. Cell forecast yang tabel outputnya diperbarui perlu dijalankan ulang agar tampilan dan CSV memuat kolom tambahan tersebut. Jika notebook dijalankan ulang dan menghasilkan angka berbeda, tabel, analisis, dan grafik README perlu diperbarui kembali.
