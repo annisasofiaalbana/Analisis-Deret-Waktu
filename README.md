@@ -213,12 +213,3 @@ Notebook menyimpan hasil berikut dalam format CSV:
 | `hasil_hybrid_panjang.csv` | Aktual, prediksi SARIMAX, prediksi residual ANN, dan prediksi Hybrid untuk testing 36 bulan |
 | `evaluasi_hybrid_sarimax_ann.csv` | Tabel perbandingan metrik evaluasi |
 | `forecast_hybrid_sarimax_ann_36bulan.csv` | Hasil forecast masa depan 36 bulan beserta indikator Lebaran, sebelum Lebaran, COVID, dan COVID berat |
-
-## 12. Catatan Reproduksibilitas dan Batasan
-
-- Jalankan seluruh cell notebook secara berurutan agar semua fungsi dan variabel tersedia di runtime.
-- Pastikan file CSV dataset berada pada lokasi yang sesuai dengan path pembacaan di notebook.
-- Evaluasi testing menggunakan variabel eksogen historis pada periode testing. Oleh karena itu, hasil evaluasi merupakan evaluasi bersyarat pada ketersediaan nilai variabel eksogen tersebut.
-- Tanggal Lebaran untuk tahun proyeksi merupakan asumsi kalender yang digunakan dalam notebook dan perlu diverifikasi atau diperbarui ketika informasi resmi tersedia.
-- Hasil evaluasi dan proyeksi dapat berubah jika data, parameter, pembagian testing, atau konfigurasi model diperbarui.
-- Angka evaluasi dan diagnostik pada README ini merujuk pada output notebook yang diperiksa pada 19 Desember 2026. Perubahan dokumentasi dan penambahan kolom `COVID_Berat` pada tabel forecast tidak mengubah perhitungan model maupun metrik evaluasi. Cell forecast yang tabel outputnya diperbarui perlu dijalankan ulang agar tampilan dan CSV memuat kolom tambahan tersebut. Jika notebook dijalankan ulang dan menghasilkan angka berbeda, tabel, analisis, dan grafik README perlu diperbarui kembali.
